@@ -3,11 +3,6 @@
 import json
 
 
-def parse_json_query(json_query: str):
-    parsed = json.loads(json_query)
-    return parsed["query"]
-
-
 def parse_json_query_record(json_query: str):
     parsed = json.loads(json_query)
     if not isinstance(parsed, dict):

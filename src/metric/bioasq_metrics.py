@@ -6,9 +6,9 @@ QuestionAnswerEvaluator.calculatePRFforListQuestions and
 ExactAnswer.containsAnswerSynonym (Apache-2.0).
 """
 
+import json
 from collections import Counter
 from copy import deepcopy
-import json
 from pathlib import Path
 from statistics import mean
 

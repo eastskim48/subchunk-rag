@@ -2,32 +2,39 @@
 
 import os
 
-from materialize.db_manifest import read_db_build_manifest
+from materialize.vectordb.manifest import read_db_build_manifest
 
 
 class TokenBudgetMixin:
     """Require a fixed context-token budget and cache token lengths."""
 
-    def _initialize_token_budget(self, *, db_dir: str | None = None) -> None:
-        final_token_budget = (os.getenv("FINAL_TOKEN_BUDGET") or "").strip()
-        if not final_token_budget:
-            raise ValueError("FINAL_TOKEN_BUDGET must be set")
-        self.final_token_budget = int(final_token_budget)
-        if self.final_token_budget <= 0:
-            raise ValueError(
-                f"FINAL_TOKEN_BUDGET must be positive, got {self.final_token_budget}"
-            )
+    def _initialize_token_budget(
+        self,
+        *,
+        db_dir: str | None = None,
+        token_budget: int | None = None,
+        model_name: str | None = None,
+    ) -> None:
+        budget = (
+            (os.getenv("TOKEN_BUDGET") or "").strip()
+            if token_budget is None
+            else token_budget
+        )
+        if not budget:
+            raise ValueError("TOKEN_BUDGET must be set")
+        self.token_budget = int(budget)
+        if self.token_budget <= 0:
+            raise ValueError(f"TOKEN_BUDGET must be positive, got {self.token_budget}")
 
-        model_name = os.getenv("MODEL_NAME")
+        if model_name is None:
+            model_name = os.getenv("MODEL_NAME")
         if not model_name:
             raise ValueError(
-                "MODEL_NAME must be set for final token-budget accounting; "
-                "the final prompt budget must use the evaluated LLM tokenizer"
+                "MODEL_NAME must be set for token-budget accounting; "
+                "the context token budget must use the evaluated LLM tokenizer"
             )
         if db_dir is None:
-            raise ValueError(
-                "DB_DIR or DATASET_PATH/DATA_SUBDIR is required for tokenizer validation"
-            )
+            raise ValueError("database directory is required for tokenizer validation")
         manifest = read_db_build_manifest(db_dir)
         if manifest is None:
             raise FileNotFoundError(f"missing DB build manifest: {db_dir}")

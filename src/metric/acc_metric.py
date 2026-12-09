@@ -1,7 +1,7 @@
 """Dataset-aware exact-match and token-F1 evaluation utilities."""
 
-import json
 import itertools
+import json
 import math
 import re
 import string

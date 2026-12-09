@@ -1,4 +1,6 @@
 __pycache__/
+*/__pycache__/
+src/cass.egg-info/
 *.py[cod]
 *$py.class
 .git.backup-*
@@ -9,7 +11,14 @@ __pycache__/
 .torch_extensions_test/
 *.swp
 /.cache/
+/datasets/
 /.runtime/
+.codex/
+.pytest_cache/
+.agents/
+.venvs/
+notebooks/.ipynb_checkpoints
+build/
 
 
 
@@ -39,7 +48,9 @@ test/*
 dataset_info/
 docs/handoff.md
 
-/test/
+/test/*
+!/test/test_cass_*.py
 /docs/
-/notebooks/
 /AGENTS.md
+
+/third_party/ColBERT/

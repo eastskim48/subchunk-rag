@@ -46,7 +46,6 @@ class _LateOnTokenizer:
         self.marker_id = tokenizer.convert_tokens_to_ids(prefix)
         if self.marker_id == tokenizer.unk_token_id:
             raise ValueError(f"LateOn prefix is missing from vocabulary: {prefix!r}")
-        self.D_marker_token_id = self.marker_id
 
     def tokenize(self, texts: list[str], *, offsets: bool = False):
         # Sentence Transformers strips strings before tokenization. Restore source
@@ -92,12 +91,8 @@ class LateOnCheckpoint(nn.Module):
         device: str,
         doc_maxlen: int | None = None,
         query_maxlen: int | None = None,
-        attend_to_mask_tokens: bool | None = None,
-        mask_punctuation: bool | None = None,
     ):
         super().__init__()
-        if attend_to_mask_tokens:
-            raise ValueError("LateOn does not use query expansion tokens")
         snapshot = Path(
             snapshot_download(
                 LATEON_MODEL,
@@ -128,10 +123,7 @@ class LateOnCheckpoint(nn.Module):
             projection = _TokenProjection(config)
             load_model(projection, str(directory / "model.safetensors"), strict=True)
             self.projections.append(projection)
-        self.colbert_config = SimpleNamespace(
-            dim=config["out_features"],
-            mask_punctuation=True if mask_punctuation is None else mask_punctuation,
-        )
+        self.colbert_config = SimpleNamespace(dim=config["out_features"])
         self.doc_tokenizer = _LateOnTokenizer(
             tokenizer,
             settings["document_prefix"],
@@ -148,14 +140,9 @@ class LateOnCheckpoint(nn.Module):
         ):
             if not 4 <= length <= self.bert.config.max_position_embeddings:
                 raise ValueError("LateOn sequence length is outside backbone limits")
-        self.skiplist = (
-            [
-                tokenizer.convert_tokens_to_ids(word)
-                for word in settings["skiplist_words"]
-            ]
-            if self.colbert_config.mask_punctuation
-            else []
-        )
+        self.skiplist = [
+            tokenizer.convert_tokens_to_ids(word) for word in settings["skiplist_words"]
+        ]
         self.model_revision = LATEON_REVISION
         self.to(device).eval()
 

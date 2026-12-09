@@ -1,10 +1,9 @@
 """Build sentence cacheables and fixed-window retrieval chunks."""
 
-import os
 from dataclasses import dataclass
 from typing import List
 
-from chunk import RetrievableChunk, CacheableChunk
+from chunk import CacheableChunk, RetrievableChunk
 from materialize.splitter.parser import SentenceParser, UnitParser
 
 
@@ -13,25 +12,20 @@ class SplitDocumentResult:
     """Retriever chunks plus their fine-grained cacheable subchunks."""
 
     chunks: List[CacheableChunk]
-    retrievable_chunk: RetrievableChunk | None
-    retrievable_chunks: List[RetrievableChunk] | None
-    token_count: int
-    max_chunk_tokens: int
+    retrievable_chunks: List[RetrievableChunk]
 
 
 class DocumentSplitter:
-    """Base document loader and retrievable-chunk assembly pipeline."""
+    """Split document text and assemble retrieval chunks."""
 
     def __init__(
         self,
-        docs_dir,
         tokenizer,
         cacheable_chunk_size,
         retrievable_chunk_size,
         max_subchunk_tokens: int | None = None,
         parser: UnitParser | None = None,
     ):
-        self.docs_dir = docs_dir
         self.tokenizer = tokenizer
         self.cacheable_chunk_size = cacheable_chunk_size
         self.retrievable_chunk_size = retrievable_chunk_size
@@ -42,23 +36,12 @@ class DocumentSplitter:
                 f"max_subchunk_tokens must be positive, got {self.max_subchunk_tokens}"
             )
 
-    def split_document(self, filename: str) -> SplitDocumentResult:
-        text, token_ids = self._load_source_document(filename)
-        token_count = len(token_ids)
-        chunks, _, _, max_chunk_tokens = self.build_chunks(
-            filename,
-            text,
-            token_ids,
-        )
+    def split_text(self, filename: str, text: str) -> SplitDocumentResult:
+        token_ids = self.tokenizer.encode(text, add_special_tokens=False)
+        chunks = self.build_chunks(filename, text, token_ids)
 
         if not chunks:
-            return SplitDocumentResult(
-                chunks=[],
-                retrievable_chunk=None,
-                retrievable_chunks=[],
-                token_count=token_count,
-                max_chunk_tokens=0,
-            )
+            return SplitDocumentResult(chunks=[], retrievable_chunks=[])
 
         if self.retrievable_chunk_size is None:
             retrievable_chunks = [
@@ -67,7 +50,7 @@ class DocumentSplitter:
                     text=text,
                     cacheables=chunks,
                     chunk_size=self.cacheable_chunk_size,
-                    token_count=token_count,
+                    token_count=len(token_ids),
                 )
             ]
         else:
@@ -76,21 +59,7 @@ class DocumentSplitter:
                 token_ids=token_ids,
                 cacheables=chunks,
             )
-        return SplitDocumentResult(
-            chunks=chunks,
-            retrievable_chunk=(
-                retrievable_chunks[0] if len(retrievable_chunks) == 1 else None
-            ),
-            retrievable_chunks=retrievable_chunks,
-            token_count=token_count,
-            max_chunk_tokens=max_chunk_tokens,
-        )
-
-    def _load_source_document(self, filename: str):
-        with open(os.path.join(self.docs_dir, filename)) as f:
-            text = f.read()
-        token_ids = self.tokenizer.encode(text, add_special_tokens=False)
-        return text, token_ids
+        return SplitDocumentResult(chunks=chunks, retrievable_chunks=retrievable_chunks)
 
     def _prompt_visible_token_count(self, text: str) -> int:
         prompt_text = f"{text.strip()}\n\n"
@@ -150,7 +119,9 @@ class DocumentSplitter:
 
         return retrievable_chunks
 
-    def build_chunks(self, filename: str, text: str, token_ids: List[int]):
+    def build_chunks(
+        self, filename: str, text: str, token_ids: List[int]
+    ) -> List[CacheableChunk]:
         raise NotImplementedError
 
 
@@ -159,23 +130,24 @@ class SentenceWiseSplitter(DocumentSplitter):
 
     def __init__(
         self,
-        docs_dir,
         tokenizer,
         cacheable_chunk_size,
         retrievable_chunk_size,
         max_subchunk_tokens: int | None = None,
-        parser: SentenceParser | None = None,
+        *,
+        parser: SentenceParser,
     ):
         super().__init__(
-            docs_dir=docs_dir,
             tokenizer=tokenizer,
             cacheable_chunk_size=cacheable_chunk_size,
             retrievable_chunk_size=retrievable_chunk_size,
             max_subchunk_tokens=max_subchunk_tokens,
-            parser=(parser if parser is not None else SentenceParser(tokenizer)),
+            parser=parser,
         )
 
-    def build_chunks(self, filename: str, text: str, token_ids: List[int]):
+    def build_chunks(
+        self, filename: str, text: str, token_ids: List[int]
+    ) -> List[CacheableChunk]:
         units = self.parser.parse(text, token_ids)
         units = self.parser.split_long_units(
             units,
@@ -185,9 +157,6 @@ class SentenceWiseSplitter(DocumentSplitter):
         )
 
         chunks = []
-        chunk_starts = []
-        chunk_ends = []
-        max_chunk_tokens = 0
         for unit_idx, unit in enumerate(units):
             chunk_text = unit.text.strip()
             chunk_token_ids = self.tokenizer.encode(
@@ -197,9 +166,6 @@ class SentenceWiseSplitter(DocumentSplitter):
                 continue
 
             chunk_id = f"{filename}::sent_{unit_idx}"
-            max_chunk_tokens = max(max_chunk_tokens, len(chunk_token_ids))
-            chunk_starts.append(unit.token_start)
-            chunk_ends.append(unit.token_end)
             chunks.append(
                 CacheableChunk(
                     id=chunk_id,
@@ -213,4 +179,4 @@ class SentenceWiseSplitter(DocumentSplitter):
                 )
             )
 
-        return chunks, chunk_starts, chunk_ends, max_chunk_tokens
+        return chunks

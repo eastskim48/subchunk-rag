@@ -9,7 +9,7 @@ from materialize.splitter.types import ParsedUnit
 class SentenceParser(UnitParser):
     """Produce sentence units while preserving source character/token spans."""
 
-    def __init__(self, tokenizer, long_unit_tokenizer=None):
+    def __init__(self, tokenizer, long_unit_tokenizer):
         self.tokenizer = tokenizer
         self.long_unit_tokenizer = long_unit_tokenizer
 
@@ -216,47 +216,6 @@ class SentenceParser(UnitParser):
     ) -> list[ParsedUnit]:
         if max_unit_tokens is None:
             return units
-        if self.long_unit_tokenizer is not None:
-            return self._split_long_units_with_tokenizer(
-                units, token_ids, max_unit_tokens, source_text
-            )
-
-        split_units = []
-        for unit in units:
-            token_length = unit.token_end - unit.token_start
-            if token_length <= max_unit_tokens:
-                split_units.append(unit)
-                continue
-
-            part_start = unit.token_start
-            while part_start < unit.token_end:
-                part_end = min(part_start + max_unit_tokens, unit.token_end)
-                if part_end <= part_start:
-                    raise ValueError(
-                        "failed to split long sentence into a non-empty subchunk: "
-                        f"token_start={unit.token_start}, token_end={unit.token_end}, "
-                        f"part_start={part_start}, part_end={part_end}"
-                    )
-                part_tokens = token_ids[part_start:part_end]
-                part_text = self.tokenizer.decode(
-                    part_tokens, skip_special_tokens=True
-                ).strip()
-                if part_text:
-                    split_units.append(
-                        ParsedUnit(
-                            text=part_text,
-                            char_start=unit.char_start,
-                            char_end=unit.char_end,
-                            token_start=part_start,
-                            token_end=part_end,
-                        )
-                    )
-                part_start = part_end
-        return split_units
-
-    def _split_long_units_with_tokenizer(
-        self, units, token_ids, max_unit_tokens, source_text
-    ):
         if max_unit_tokens <= 0:
             raise ValueError("max_unit_tokens must be positive")
         if not units:

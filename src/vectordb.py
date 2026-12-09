@@ -1,21 +1,25 @@
 """Dense embedding adapter and Chroma-backed retrieval database."""
 
-import chromadb
 import abc
 import copy
 import os
 import time
-import numpy as np
-
 from typing import Dict, List
 
-from chunk import RetrievableChunk, CacheableChunk
-from subchunk_store import load_subchunks, cacheables_from_metadata, pack_subchunk_range
+import chromadb
+import numpy as np
+
+from chunk import RetrievableChunk
 from encoder.dense import (
     BGE_SMALL_MODEL,
+    BGE_SMALL_QUERY_PREFIX,
     DenseTextEmbedder,
-    default_query_prefix,
     env_int,
+)
+from subchunk_catalog import (
+    cacheables_from_metadata,
+    load_subchunks,
+    pack_subchunk_range,
 )
 
 
@@ -28,18 +32,20 @@ class DenseEmbeddingFunction:
         self,
         model_name: str = MODEL_NAME,
         device: str | None = None,
-        batch_size: int = 128,
+        batch_size: int | None = None,
         query_prefix: str | None = None,
         function_name: str | None = None,
     ):
         self.model_name = model_name
         self.device = device or os.getenv("CHROMA_EMBED_DEVICE")
-        self.batch_size = env_int("CHROMA_EMBED_BATCH_SIZE", batch_size)
+        self.batch_size = (
+            env_int("CHROMA_EMBED_BATCH_SIZE", 128)
+            if batch_size is None
+            else batch_size
+        )
         self.function_name = function_name
         self.query_prefix = (
-            default_query_prefix(self.model_name)
-            if query_prefix is None
-            else query_prefix
+            BGE_SMALL_QUERY_PREFIX if query_prefix is None else query_prefix
         )
         self.embedder = DenseTextEmbedder(
             model_name=self.model_name,
@@ -78,10 +84,11 @@ class DenseEmbeddingFunction:
 
     @staticmethod
     def build_from_config(config: Dict[str, object]):
+        batch_size = config.get("batch_size")
         return DenseEmbeddingFunction(
             model_name=str(config.get("model_name", DenseEmbeddingFunction.MODEL_NAME)),
             device=str(config["device"]) if config.get("device") else None,
-            batch_size=int(config.get("batch_size", 128)),
+            batch_size=int(batch_size) if batch_size is not None else None,
             query_prefix=(
                 str(config["query_prefix"])
                 if config.get("query_prefix") is not None
@@ -146,61 +153,14 @@ class ChromaDB(VectorDB):
     }
 
     def __init__(self, db_dir: str):
-        """Open a runtime DB with query embedding permanently pinned to CPU."""
+        """Open a runtime DB using the configured retrieval embedding settings."""
         super().__init__()
-        self._initialize(
-            db_dir,
-            embedding_device="cpu",
-            embedding_batch_size=32,
-        )
-
-    @classmethod
-    def for_build(
-        cls,
-        db_dir: str,
-        embedding_device: str,
-        embedding_batch_size: int,
-    ):
-        """Open a preprocessing-only DB writer with an explicit build device."""
-        instance = cls.__new__(cls)
-        VectorDB.__init__(instance)
-        instance._initialize(
-            db_dir,
-            embedding_device=embedding_device,
-            embedding_batch_size=embedding_batch_size,
-        )
-        return instance
-
-    def _initialize(
-        self,
-        db_dir: str,
-        *,
-        embedding_device: str,
-        embedding_batch_size: int,
-    ):
         self.db_dir = os.path.realpath(db_dir)
-        self.db = self._get_chroma_client(
-            db_dir,
-            embedding_device=embedding_device,
-            embedding_batch_size=embedding_batch_size,
-        )
-        self.include_documents = os.environ.get(
-            "RETRIEVAL_INCLUDE_DOCUMENTS", "True"
-        ).strip().lower() in {
-            "true",
-            "1",
-            "yes",
-            "y",
-            "on",
-        }
+        self.db = self._get_chroma_client(db_dir)
         self.last_find_timings = {}
 
     @staticmethod
-    def _get_chroma_client(
-        dir: str,
-        embedding_device: str = "cpu",
-        embedding_batch_size: int = 32,
-    ):
+    def _get_chroma_client(dir: str):
         chroma_client = chromadb.PersistentClient(path=dir)
         embed_backend = (
             os.environ.get(
@@ -235,11 +195,10 @@ class ChromaDB(VectorDB):
                 "cacheable_deserialize_time": 0.0,
             }
             return [[] for _ in queries]
-        include = (
-            ["metadatas", "documents"] if self.include_documents else ["metadatas"]
-        )
         query_start = time.perf_counter()
-        outputs = self.db.query(query_texts=queries, n_results=top_k, include=include)
+        outputs = self.db.query(
+            query_texts=queries, n_results=top_k, include=["metadatas", "documents"]
+        )
         query_time = time.perf_counter() - query_start
         postprocess_start = time.perf_counter()
         cacheable_deserialize_time = 0.0
@@ -251,14 +210,14 @@ class ChromaDB(VectorDB):
             metadatas = outputs.get("metadatas", [[] for _ in range(len(queries))])[i]
             docs = []
             for doc_id, text, metadata in zip(ids, documents, metadatas):
+                if text is None:
+                    raise ValueError(f"search chunk {doc_id!r} has no stored text")
                 metadata = dict(metadata or {})
                 deserialize_start = time.perf_counter()
                 cacheables = cacheables_from_metadata(
                     metadata, load_subchunks(self.db_dir)
                 )
                 cacheable_deserialize_time += time.perf_counter() - deserialize_start
-                if text is None:
-                    text = self._document_text_from_cacheables(cacheables)
                 docs.append(
                     RetrievableChunk(
                         id=doc_id,
@@ -279,14 +238,6 @@ class ChromaDB(VectorDB):
             "cacheable_deserialize_time": cacheable_deserialize_time,
         }
         return batch_docs
-
-    @staticmethod
-    def _document_text_from_cacheables(cacheables: List[CacheableChunk]) -> str:
-        return "\n\n".join(
-            cacheable.text
-            for cacheable in cacheables
-            if getattr(cacheable, "text", None)
-        )
 
     def store(self, chunks: List[RetrievableChunk]):
         metadatas = []

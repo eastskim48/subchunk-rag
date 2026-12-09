@@ -1,6 +1,4 @@
 # Direct dependencies for the Linux x86_64 / Python 3.13 experiment environment.
-# Official ColBERT is a source dependency loaded through COLBERT_REPO_PATH,
-# not a pip package in this file.
 # The CUDA 12 FAISS wheel below supports the CUDA 12.4 libraries pinned by torch.
 accelerate==1.5.2
 bitsandbytes==0.49.2
@@ -15,6 +13,7 @@ GitPython==3.1.50
 huggingface-hub==0.36.2
 matplotlib==3.10.8
 numba==0.65.0
+npy-append-array==0.9.19
 numpy==2.4.4
 pandas==2.2.3
 pyarrow==20.0.0
