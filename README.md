@@ -1,7 +1,7 @@
 # CASS🍺
 
 [![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)](#setup)
-![Docs](https://img.shields.io/badge/Docs-blue)
+[![Docs](https://img.shields.io/badge/Docs-blue)](https://eastskim48.github.io/subchunk-rag/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
 Context Assembly via Subchunk Selection (CASS) decouples retrieval and prompting granularity in RAG, combining wide chunk retrieval for high evidence coverage with fine-grained subchunk selection for compact, evidence-rich prompts.
