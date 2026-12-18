@@ -7,10 +7,8 @@
 Context Assembly via Subchunk Selection (CASS) decouples retrieval and prompting granularity in RAG, combining wide chunk retrieval for high evidence coverage with fine-grained subchunk selection for compact, evidence-rich prompts.
 
 ## Setup
+The default build and evaluation setup uses an NVIDIA GPU with PyTorch (CUDA 12.4) and Python 3.13. Run the following commands:
 
-Run the shell commands from the repository root in a Python 3.13 environment.
-The default build and evaluation use an NVIDIA graphics processing unit (GPU)
-with a driver compatible with PyTorch's CUDA 12.4 runtime.
 
 ```bash
 python -m pip install .
@@ -78,7 +76,7 @@ For other datasets, see the [dataset preparation guide](scripts/datasets/README.
 
 ## Preprocess
 
-Build the datastore from documents at `DOCS_DIR` with `CASSBuilder.build()`.
+Build the datastore from documents at `DOCS_DIR` with `CASSBuilder`.
 
 ```bash
 ./scripts/build_data_store.sh
@@ -106,7 +104,7 @@ datasets/covid-qa/
 ./scripts/eval.sh --token_budget 1000
 ```
 
-To use vLLM, run the following in an environment with compatible vLLM and `cass` installations.
+To use vLLM, run the following in an environment with compatible vLLM (tested with vLLM 0.27.1).
 
 ```bash
 ./scripts/eval.sh --llm_engine vllm --token_budget 1000
@@ -123,8 +121,7 @@ outputs/
 
 ## Use from Python
 
-With `.env` loaded in your shell, pass `DATASTORE_DIR` to `CASS.load()`.
-It opens `cass/` and its paired search index.
+With .env loaded in your shell, run the example below.
 
 ```python
 import os
